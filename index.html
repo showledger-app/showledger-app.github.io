@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShowLedger Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, exact, a seller's money tool. IDEA: an accountant's working ledger for live shows.
+   PICTURE: the live result, 1099-K number against real profit, with per-show bars.
+   COLOUR and TYPE: white, ink #101418, one warm yellow slab behind the key figure, slate; Manrope.
+   LAYOUT: tool at top, figure first, then per-show table, then the tax summary. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6672,#9aa6b2);--line:light-dark(#e3e7eb,#26303a);--card:light-dark(#f6f7f9,#161c23);--y:#ffd84a;--yi:#101418;--neg:light-dark(#c0362c,#ff7a6e);--pos:light-dark(#1f6f4a,#6fd3a2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:800;line-height:1.08;text-wrap:balance;margin:0}h2{font-size:clamp(22px,3vw,30px)}
+.mute{color:var(--mute)}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button,.btn{font:600 15px Manrope,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost,.btn.ghost{background:transparent;color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid var(--y);outline-offset:2px}
+input,select{font:16px Manrope,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{font-weight:800;font-size:18px;letter-spacing:-.01em}.brand b{background:var(--y);color:var(--yi);padding:0 6px;border-radius:4px}
+.top h1{font-size:clamp(30px,4.6vw,48px);margin-top:10px}
+.acts{display:flex;flex-wrap:wrap;gap:10px}.btn input{display:none}.btn{display:inline-flex;align-items:center}
+.note{font-size:13px;margin-top:8px}
+</style>
+<header class="band top"><div>
+  <div class="brand"><b>Show</b>Ledger</div>
+  <h1>Your 1099-K shows sales. Here's your real profit.</h1>
+  <p class="mute" style="margin:8px 0 0;max-width:62ch">Upload your Whatnot Seller Hub export, add what you paid for inventory, and get profit per show plus a tax summary for your accountant. Everything runs in your browser; nothing is uploaded anywhere.</p>
+</div>
+<div><div class="acts">
+  <label class="btn">Upload Whatnot CSV<input id="file" type="file" accept=".csv,text/csv"></label>
+  <button class="ghost" id="sample">Load sample data</button>
+</div><p class="note mute" id="status">Showing sample data from 5 made-up shows.</p></div>
+</header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(20px,4vw,48px);align-items:stretch}
+.key{background:var(--y);color:var(--yi);border-radius:16px;padding:clamp(20px,3vw,32px);display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+.key .lab{font-size:14px;font-weight:600}.key .big{font-size:clamp(40px,7vw,68px);font-weight:800;line-height:1}
+.key .vs{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid rgba(16,20,24,.2);padding-top:14px}
+.key .vs div{font-size:13px}.key .vs strong{display:block;font-size:22px}
+.bars{display:flex;flex-direction:column;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px}
+.bar .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar .tr{height:22px;background:var(--card);border-radius:6px;overflow:hidden}
+.bar .f{height:100%;border-radius:6px;background:var(--ink);transition:width .4s}.bar .f.n{background:var(--neg)}.bar .v{text-align:right}
+@media(max-width:760px){.hero{grid-template-columns:1fr}.bar{grid-template-columns:minmax(0,7em) minmax(0,1fr) 5.5em}}
+</style>
+<section class="band" style="padding-top:28px"><div class="wrap hero">
+  <div class="key"><div><div class="lab">Net profit, all shows</div><div class="big num" id="kProfit">$0</div></div>
+    <div class="vs"><div>Gross sales (what the 1099-K counts)<strong class="num" id="kGross">$0</strong></div><div>Profit margin on sales<strong class="num" id="kMargin">0%</strong></div></div></div>
+  <div><h2 style="font-size:20px;margin-bottom:14px">Profit by show</h2><div class="bars" id="bars"></div>
+  <p class="note mute">Shows that lose money after inventory cost show in red.</p></div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:right;font-size:13px;font-weight:600;color:var(--mute);padding:10px 8px;border-bottom:2px solid var(--ink)}
+th:first-child,td:first-child{text-align:left}td{padding:8px;border-bottom:1px solid var(--line);text-align:right}
+td input{width:7.5em;text-align:right;min-height:40px}.neg{color:var(--neg)}.pos{color:var(--pos)}tfoot td{font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap">
+  <h2>Shows</h2><p class="mute" style="margin:6px 0 18px">Type what you paid for the inventory you sold in each show. That's your biggest deduction, and the one most sellers miss.</p>
+  <table class="stack"><thead><tr><th>Show</th><th>Date</th><th>Orders</th><th>Sales</th><th>Fees</th><th>Shipping</th><th>Refunds</th><th>Inventory cost</th><th>Profit</th></tr></thead>
+  <tbody id="tb"></tbody><tfoot id="tf"></tfoot></table>
+</div></section>
+
+<style>
+.tax{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+.lines{border:1px solid var(--line);border-radius:14px;overflow:hidden}.ln{display:grid;grid-template-columns:4.5em minmax(0,1fr) auto;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ln:last-child{border:0;background:var(--card);font-weight:800}.ln .c{color:var(--mute);font-size:13px;padding-top:2px}
+.map{background:var(--card);border-radius:14px;padding:18px}.map label{display:grid;grid-template-columns:8em minmax(0,1fr);gap:10px;align-items:center;margin-top:10px;font-size:14px}
+@media(max-width:760px){.tax{grid-template-columns:1fr}}
+</style>
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap tax">
+  <div><h2>Tax summary</h2><p class="mute" style="margin:6px 0 18px">Laid out like Schedule C so your accountant or tax software can use it directly.</p>
+    <div class="lines" id="lines"></div>
+    <div class="acts" style="margin-top:16px"><button id="copy">Copy summary for my accountant</button></div>
+    <p class="note mute" id="copied" aria-live="polite"></p>
+    <p class="note mute">ShowLedger organizes your records and is not tax advice. Not affiliated with Whatnot, Inc.</p></div>
+  <div class="map"><h2 style="font-size:20px">Column matching</h2>
+    <p class="mute" style="font-size:14px;margin:6px 0 0">ShowLedger guesses which column is which. If a number looks wrong, fix the match here.</p>
+    <div id="mapF"></div></div>
+</div></section>
+
+<script>
+{
+const F=[['show','Show'],['date','Date'],['sale','Sale price'],['fee','Fees'],['ship','Shipping cost'],['refund','Refunds']];
+const G={show:/show|livestream|stream|livestream_name/i,date:/date|created|time/i,sale:/sale|price|subtotal|amount|total/i,fee:/fee|commission|processing/i,ship:/ship|postage|label/i,refund:/refund|return/i};
+const S={head:[],rows:[],map:{},cogs:{}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const num=v=>{if(v==null)return 0;let s=String(v).trim();const neg=/^\(.*\)$/.test(s)||s.startsWith('-');s=s.replace(/[^0-9.]/g,'');const n=parseFloat(s)||0;return neg?-n:n};
+try{S.cogs=JSON.parse(localStorage.getItem('sl_cogs')||'{}')}catch(e){S.cogs={}}
+const save=()=>{try{localStorage.setItem('sl_cogs',JSON.stringify(S.cogs))}catch(e){}};
+
+function parseCSV(t){const out=[];let row=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c=='"')q=true;else if(c==','){row.push(f);f=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;row.push(f);f='';if(row.some(x=>x.trim()))out.push(row);row=[]}else f+=c}
+  row.push(f);if(row.some(x=>x.trim()))out.push(row);return out}
+
+function guess(){S.map={};const used=new Set();for(const [k] of F){const i=S.head.findIndex((h,j)=>!used.has(j)&&G[k].test(h));S.map[k]=i;if(i>=0)used.add(i)}}
+
+function load(text,label){const a=parseCSV(text);if(a.length<2){$('status').textContent='That file has no rows we could read.';return}
+  S.head=a[0].map(h=>h.trim());S.rows=a.slice(1);guess();renderMap();render();$('status').textContent=label}
+
+function sample(){const shows=[['Friday Vintage Bins','2026-10-03',42,18,4.1],['Sneaker Sunday','2026-10-12',27,64,2],['Thrift Haul Live','2026-10-24',51,14,6],['Holiday Mystery Boxes','2026-11-08',38,29,3],['Black Friday Blowout','2026-11-28',73,22,5]];
+  let csv='Livestream,Order Date,Sale Price,Fees,Shipping Cost,Refund Amount\n';let seed=7;const r=()=>(seed=(seed*9301+49297)%233280)/233280;
+  for(const [n,d,o,avg,rf] of shows)for(let i=0;i<o;i++){const p=Math.round(avg*(0.5+r())*100)/100;const fee=Math.round(p*0.109*100)/100+0.3;const sh=r()<0.15?Math.round((3+r()*6)*100)/100:0;const ref=i<rf?p:0;csv+=`"${n}",${d},${p},${fee.toFixed(2)},${sh},${ref}\n`}
+  const demo={'Friday Vintage Bins':310,'Sneaker Sunday':1350,'Thrift Haul Live':290,'Holiday Mystery Boxes':720,'Black Friday Blowout':980};
+  for(const k in demo)if(S.cogs[k]==null)S.cogs[k]=demo[k];
+  load(csv,'Showing sample data from 5 made-up shows. Upload your own export to replace it.')}
+
+function agg(){const m=S.map,M=new Map();for(const r of S.rows){const name=m.show>=0?(r[m.show]||'').trim()||'Untitled show':'All sales';
+  let s=M.get(name);if(!s){s={name,date:m.date>=0?(r[m.date]||'').slice(0,10):'',orders:0,sales:0,fees:0,ship:0,refunds:0};M.set(name,s)}
+  s.orders++;s.sales+=m.sale>=0?num(r[m.sale]):0;s.fees+=m.fee>=0?Math.abs(num(r[m.fee])):0;s.ship+=m.ship>=0?Math.abs(num(r[m.ship])):0;s.refunds+=m.refund>=0?Math.abs(num(r[m.refund])):0}
+  return [...M.values()].sort((a,b)=>a.date<b.date?-1:1)}
+const profit=s=>s.sales-s.fees-s.ship-s.refunds-(S.cogs[s.name]||0);
+
+function render(){const shows=agg();
+  $('tb').innerHTML=shows.map((s,i)=>`<tr><td>${esc(s.name)}</td><td class="num">${esc(s.date)}</td><td class="num">${s.orders}</td><td class="num">${usd(s.sales)}</td><td class="num">${usd(s.fees)}</td><td class="num">${usd(s.ship)}</td><td class="num">${usd(s.refunds)}</td><td><input inputmode="decimal" data-n="${esc(s.name)}" value="${S.cogs[s.name]??''}" placeholder="0.00" aria-label="Inventory cost for ${esc(s.name)}"></td><td class="num" id="p${i}"></td></tr>`).join('')||'<tr><td colspan="9" class="mute">No rows found. Check the column matching.</td></tr>';
+  S.shows=shows;numbers()}
+
+function numbers(){const sh=S.shows||[];const T={sales:0,fees:0,ship:0,refunds:0,cogs:0};
+  sh.forEach((s,i)=>{const p=profit(s);const c=$('p'+i);if(c){c.textContent=usd(p);c.className='num '+(p<0?'neg':'pos')}T.sales+=s.sales;T.fees+=s.fees;T.ship+=s.ship;T.refunds+=s.refunds;T.cogs+=S.cogs[s.name]||0});
+  const net=T.sales-T.refunds-T.cogs-T.fees-T.ship;
+  $('tf').innerHTML=`<tr><td>Total</td><td></td><td class="num">${sh.reduce((a,s)=>a+s.orders,0)}</td><td class="num">${usd(T.sales)}</td><td class="num">${usd(T.fees)}</td><td class="num">${usd(T.ship)}</td><td class="num">${usd(T.refunds)}</td><td class="num">${usd(T.cogs)}</td><td class="num ${net<0?'neg':''}">${usd(net)}</td></tr>`;
+  $('kProfit').textContent=usd(net);$('kGross').textContent=usd(T.sales);$('kMargin').textContent=T.sales?Math.round(net/T.sales*100)+'%':'0%';
+  const mx=Math.max(1,...sh.map(s=>Math.abs(profit(s))));
+  $('bars').innerHTML=sh.map(s=>{const p=profit(s);return `<div class="bar"><span class="t" title="${esc(s.name)}">${esc(s.name)}</span><span class="tr"><span class="f ${p<0?'n':''}" style="width:${Math.abs(p)/mx*100}%"></span></span><span class="v num ${p<0?'neg':''}">${usd(p)}</span></div>`}).join('');
+  const gp=T.sales-T.refunds-T.cogs;
+  const L=[['Line 1','Gross receipts (sales)',T.sales],['Line 2','Returns and refunds',-T.refunds],['Line 4','Cost of goods sold (inventory)',-T.cogs],['Line 5','Gross profit',gp],['Line 10','Commissions and fees (Whatnot)',-T.fees],['Line 27a','Other expenses: shipping',-T.ship],['Line 31','Net profit',net]];
+  $('lines').innerHTML=L.map(([a,b,v])=>`<div class="ln"><span class="c">${a}</span><span>${b}</span><span class="num">${usd(v)}</span></div>`).join('');
+  S.L=L}
+
+function renderMap(){$('mapF').innerHTML=F.map(([k,l])=>`<label>${l}<select data-k="${k}"><option value="-1">Not in file</option>${S.head.map((h,i)=>`<option value="${i}" ${S.map[k]==i?'selected':''}>${esc(h)}</option>`).join('')}</select></label>`).join('')}
+
+$('tb').addEventListener('input',e=>{const n=e.target.dataset.n;if(n==null)return;const v=e.target.value.trim();if(v==='')delete S.cogs[n];else S.cogs[n]=num(v);save();numbers()});
+$('mapF').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;S.map[k]=+e.target.value;render()});
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>load(rd.result,'Loaded '+f.name+'.');rd.readAsText(f)});
+$('sample').addEventListener('click',sample);
+$('copy').addEventListener('click',async()=>{const t='ShowLedger tax summary\n'+(S.L||[]).map(([a,b,v])=>`${a}  ${b}: ${usd(v)}`).join('\n')+'\n\nPer show:\n'+(S.shows||[]).map(s=>`${s.name} (${s.date}): sales ${usd(s.sales)}, profit ${usd(profit(s))}`).join('\n');
+  try{await navigator.clipboard.writeText(t);$('copied').textContent='Copied. Paste it into an email or note.'}catch(e){$('copied').textContent='Your browser blocked copying. Select the summary above and copy it manually.'}});
+sample();
+}
+</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>
